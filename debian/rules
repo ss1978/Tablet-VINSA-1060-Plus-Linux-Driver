@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 %:
-	dh $@ --with cargo
+	dh $@
 
 override_dh_auto_configure:
 	# No configure step needed for Rust projects
