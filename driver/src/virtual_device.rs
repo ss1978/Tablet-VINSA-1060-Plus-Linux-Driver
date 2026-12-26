@@ -87,6 +87,7 @@ pub struct DeviceDispatcher {
     last_raw_usb_x: i32,
     last_raw_usb_y: i32,
     last_raw_usb_pressure: i32,
+    last_pen_pressure: i32,
     active_multimedia_key: Option<Key>,
 }
 
@@ -181,6 +182,7 @@ impl DeviceDispatcher {
             last_raw_usb_x: -1,
             last_raw_usb_y: -1,
             last_raw_usb_pressure: -1,
+            last_pen_pressure: -1,
             active_multimedia_key: None,
         }
     }
@@ -199,16 +201,20 @@ impl DeviceDispatcher {
         let current_raw_x = raw_data.x_axis();
         let current_raw_y = raw_data.y_axis();
         let current_raw_pressure = raw_data.pressure();
+        let buttons_changed = raw_data.tablet_buttons_as_binary_flags()
+            != self.tablet_last_raw_pressed_buttons
+            || raw_data.pen_buttons() != self.pen_last_raw_pressed_button;
 
-        // --- FILTRO DE DESCARTE ABSOLUTO ---
-        if current_raw_x == self.last_raw_usb_x
+        // Drop identical pen packets, but never discard button-only transitions.
+        if !buttons_changed
+            && current_raw_x == self.last_raw_usb_x
             && current_raw_y == self.last_raw_usb_y
             && current_raw_pressure == self.last_raw_usb_pressure
-            {
-                return;
-            }
+        {
+            return;
+        }
 
-            self.last_raw_usb_x = current_raw_x;
+        self.last_raw_usb_x = current_raw_x;
         self.last_raw_usb_y = current_raw_y;
         self.last_raw_usb_pressure = current_raw_pressure;
 
@@ -368,9 +374,16 @@ impl DeviceDispatcher {
         .build()
     }
 
-    fn normalize_pressure_mode(raw_pressure: i32, threshold: i32, scaling: i32) -> i32 {
-        let inverted_pressure = 1300 - raw_pressure;
-        if inverted_pressure <= threshold { 0 } else { ((inverted_pressure - threshold) * scaling).clamp(0, 8191) }
+    fn normalize_pressure_mode(raw_pressure: i32) -> i32 {
+        const PRESSURE_BASE: i32 = 1450;
+        const PRESSURE_SCALE: i32 = 72;
+
+        let inverted_pressure = PRESSURE_BASE - raw_pressure;
+        if inverted_pressure <= 0 {
+            0
+        } else {
+            (inverted_pressure * PRESSURE_SCALE).clamp(0, 8191)
+        }
     }
 
 
@@ -405,11 +418,7 @@ impl DeviceDispatcher {
             self.pen_last_raw_pressed_button = raw_pen_buttons;
         }
 
-        let normalized_pressure = if self.is_mouse_mode {
-            Self::normalize_pressure_mode(raw_data.pressure(), 300, 10)
-        } else {
-            Self::normalize_pressure_mode(raw_data.pressure(), 20, 12)
-        };
+        let normalized_pressure = Self::normalize_pressure_mode(raw_data.pressure());
 
         // Aquí es donde se mueven y hacen click los dispositivos virtuales de evdev
         self.raw_pen_abs_to_pen_abs_events(raw_data.x_axis(), raw_data.y_axis(), normalized_pressure, is_multimedia_area);
@@ -439,15 +448,14 @@ impl DeviceDispatcher {
             let tx = x_axis;
             let ty = y_axis.clamp(0, 4095);
 
-            // CORRECCIÓN DEL FILTRO
-            if tx == self.last_raw_usb_x && ty == self.last_raw_usb_y && pressure == self.last_raw_usb_pressure {
-                return;
-            }
-
             let dx = tx - self.last_x;
             let dy = ty - self.last_y;
             let max_gap = dx.abs().max(dy.abs());
-            let last_press = if self.last_raw_usb_pressure == -1 { pressure } else { self.last_raw_usb_pressure };
+            let last_press = if self.last_pen_pressure == -1 {
+                pressure
+            } else {
+                self.last_pen_pressure
+            };
             let d_press = pressure - last_press;
 
             let allowed_step = 8;
@@ -474,10 +482,8 @@ impl DeviceDispatcher {
                                           InputEvent::new(EventType::ABSOLUTE, AbsoluteAxisType::ABS_PRESSURE.0, pressure),
             ]);
 
-            // Guardar el estado usando los nombres correctos
-            self.last_raw_usb_x = tx;
-            self.last_raw_usb_y = ty;
-            self.last_raw_usb_pressure = pressure;
+            // Raw USB state is owned by dispatch; this is normalized pen pressure.
+            self.last_pen_pressure = pressure;
             self.last_x = tx;
             self.last_y = ty;
         }
@@ -593,5 +599,17 @@ impl DeviceDispatcher {
                 ]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeviceDispatcher;
+
+    #[test]
+    fn pressure_maps_the_measured_hover_touch_and_firm_press_range() {
+        assert_eq!(DeviceDispatcher::normalize_pressure_mode(1593), 0);
+        assert_eq!(DeviceDispatcher::normalize_pressure_mode(1400), 3600);
+        assert_eq!(DeviceDispatcher::normalize_pressure_mode(1186), 8191);
     }
 }

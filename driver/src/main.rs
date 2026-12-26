@@ -173,21 +173,19 @@ fn main() {
     thread::spawn(move || {
         let mut data_reader = RawDataReader::new();
         loop {
-            let mut read_at_least_one = false;
-
-            while let Ok(_) = physical_device.read_device_responses(&mut data_reader.data) {
-                if let Ok(mut disp) = dispatcher_clone.lock() {
-                    disp.dispatch(&data_reader);
+            match physical_device.read_device_responses(&mut data_reader.data) {
+                Ok(0) => thread::sleep(std::time::Duration::from_millis(1)),
+                Ok(_) => {
+                    if let Ok(mut disp) = dispatcher_clone.lock() {
+                        disp.dispatch(&data_reader);
+                        let _ = disp.syn();
+                    }
                 }
-                read_at_least_one = true;
-            }
-
-            if read_at_least_one {
-                if let Ok(mut disp) = dispatcher_clone.lock() {
-                    let _ = disp.syn();
+                Err(rusb::Error::Timeout | rusb::Error::Interrupted) => {}
+                Err(error) => {
+                    eprintln!("USB read error: {error}");
+                    thread::sleep(std::time::Duration::from_secs(1));
                 }
-            } else {
-                thread::sleep(std::time::Duration::from_millis(5));
             }
         }
     });
@@ -221,11 +219,11 @@ fn main() {
     let dispatcher_ui = Arc::clone(&dispatcher);
     let mut last_known_mode = true; // true = Ratón, false = Tableta
 
-    event_loop.set_control_flow(ControlFlow::WaitUntil(
-        std::time::Instant::now() + std::time::Duration::from_millis(100)
-    ));
-
     event_loop.run(move |_event, event_loop| {
+        event_loop.set_control_flow(ControlFlow::WaitUntil(
+            std::time::Instant::now() + std::time::Duration::from_millis(100),
+        ));
+
         // Ejecutar iteración del bucle principal de GTK para procesar eventos
         gtk::main_iteration_do(false);
 

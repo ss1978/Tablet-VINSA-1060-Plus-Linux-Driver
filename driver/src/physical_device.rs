@@ -60,9 +60,9 @@ impl PhysicalDevice {
     }
 
     pub fn read_device_responses(&self, buffer: &mut [u8]) -> Result<usize, RusbError> {
-        // Cambiado a Duration::ZERO para lectura no bloqueante
+        // Blocking read with a short timeout avoids a busy loop at 100% CPU.
         self.device_handle
-            .read_interrupt(self.endpoint_address, buffer, Duration::ZERO)
+            .read_interrupt(self.endpoint_address, buffer, Duration::from_millis(5))
     }
 
     pub fn set_full_mode(&mut self) -> &mut Self {
