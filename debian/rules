@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with cargo
+
+override_dh_auto_configure:
+	# No configure step needed for Rust projects
+
+override_dh_auto_build:
+	cd driver && cargo build --release
+
+override_dh_auto_install:
+	# Install the binary
+	install -D -m 755 driver/target/release/vinsa-1060-plus-driver debian/vinsa-1060-plus-driver/usr/bin/vinsa-1060-plus-driver
+	# Install the desktop file
+	install -D -m 644 driver/launcher/*.desktop debian/vinsa-1060-plus-driver/usr/share/applications/vinsa-1060-plus-driver.desktop
+	# Install resources
+	install -D -m 644 driver/resources/* debian/vinsa-1060-plus-driver/usr/share/vinsa-1060-plus-driver/

@@ -1,0 +1,13 @@
+Source: vinsa-1060-plus-driver
+Section: utils
+Priority: optional
+Maintainer: Sándor Sipos <ss1978_hu@yahoo.com>
+Build-Depends: debhelper (>= 11), cargo, rustc, libusb-1.0-0-dev, libgtk-3-dev
+Standards-Version: 4.5.0
+
+Package: vinsa-1060-plus-driver
+Architecture: any
+Depends: ${misc:Depends}, libusb-1.0-0, libgtk-3-0
+Description: Driver for VINSA 1060 Plus tablet
+ A custom driver for the VINSA 1060 Plus graphics tablet,
+ enabling pressure sensitivity and button support on Linux.

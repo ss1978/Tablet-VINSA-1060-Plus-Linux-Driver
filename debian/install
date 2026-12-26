@@ -1,0 +1,3 @@
+driver/target/release/vinsa-1060-plus-driver usr/bin
+launcher/*.desktop usr/share/applications
+resources/* usr/share/vinsa-1060-plus-driver
